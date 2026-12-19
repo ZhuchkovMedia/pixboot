@@ -56,4 +56,5 @@ def assess(data):
         "DSU": "Service detected; installation unverified" if data.get("DSU service", "").strip().endswith(": found") else "Not detected or unavailable",
         "Bootloader": {"0": "Unlocked", "1": "Locked"}.get(data.get("Bootloader locked"), "Unknown"),
         "Installation": "Disabled in this alpha",
+        "Next step": "Check official unlock eligibility; backup before unlocking" if data.get("Bootloader locked") == "1" else "Verify exact GSI and recovery options before installation",
     }
