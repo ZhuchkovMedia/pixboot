@@ -6,7 +6,7 @@
 
 Pixboot is an open-source desktop utility that aims to simplify Android device diagnostics, firmware selection and alternative system installation without requiring command-line experience.
 
-**Current version: Alpha 0.3.0 · Windows x64**
+**Current version: Alpha 0.3.1 · Windows x64**
 
 > [!IMPORTANT]
 > This alpha is a read-only diagnostic tool and preparation assistant. It does not unlock bootloaders, flash partitions or install operating systems. Treble and DSU detection do not establish firmware compatibility.
@@ -18,9 +18,11 @@ Pixboot is an open-source desktop utility that aims to simplify Android device d
 - Preliminary Project Treble, dynamic partition and DSU checks.
 - USB debugging authorization guidance and automatic retry.
 - Device-dependent preparation instructions.
-- Firmware research links for PixelOS, AOSP GSI, LineageOS and Evolution X.
+- Firmware research links for PixelOS (including unofficial GSI sources) and Google AOSP GSI.
 - English and Russian interface (partial localization).
 - Persistent ADB path and language settings.
+
+PixelOS is the primary target. AOSP GSI is retained as a reference for compatibility testing.
 
 ## Download and run
 
