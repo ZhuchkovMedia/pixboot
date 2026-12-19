@@ -6,6 +6,9 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QHBoxLayout, QLabel, QPushButton, QTabWidget, QTableWidget,
     QTableWidgetItem, QHeaderView, QPlainTextEdit, QFileDialog, QComboBox)
 from diagnostics import scan, assess
+from firmware import CATALOG, preparation, image_hint
+from html import escape
+from PySide6.QtWidgets import QTextBrowser
 
 class Worker(QThread):
     success = Signal(dict)
@@ -22,7 +25,7 @@ class Worker(QThread):
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Pixboot | Alpha 0.2.0")
+        self.setWindowTitle("Pixboot | Alpha 0.3.0")
         self.resize(820, 560)
         self.settings = QSettings("ZhuchkovMedia", "Pixboot")
         saved = self.settings.value("adb", "", str)
@@ -33,7 +36,7 @@ class Window(QMainWindow):
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.addWidget(QLabel("<h1>Pixboot</h1>Android System Installer · Alpha 0.2.0"))
+        layout.addWidget(QLabel("<h1>Pixboot</h1>Android System Installer · Alpha 0.3.0"))
         bar = QHBoxLayout()
         self.refresh = QPushButton()
         self.refresh.clicked.connect(self.manual_scan)
@@ -57,7 +60,11 @@ class Window(QMainWindow):
         self.logs.setReadOnly(True)
         self.about = QLabel()
         self.about.setWordWrap(True)
-        for widget in (self.device, self.compat, self.logs, self.about):
+        self.prep = QTextBrowser()
+        self.prep.setOpenExternalLinks(True)
+        self.roms = QTextBrowser()
+        self.roms.setOpenExternalLinks(True)
+        for widget in (self.device, self.compat, self.prep, self.roms, self.logs, self.about):
             self.tabs.addTab(widget, "")
         self.translate()
         if self.adb:
@@ -72,7 +79,7 @@ class Window(QMainWindow):
         self.settings.setValue("language", self.lang.currentIndex())
         self.refresh.setText("Проверить устройство" if ru else "Scan device")
         self.choose.setText("Выбрать ADB" if ru else "Locate ADB")
-        for i, title in enumerate(["Устройство", "Совместимость", "Журнал", "О программе"] if ru else ["Device", "Compatibility", "Logs", "About"]):
+        for i, title in enumerate(["Устройство", "Совместимость", "Подготовка", "Прошивки", "Журнал", "О программе"] if ru else ["Device", "Compatibility", "Preparation", "ROM library", "Logs", "About"]):
             self.tabs.setTabText(i, title)
         for t in (self.device, self.compat):
             t.setHorizontalHeaderLabels(["Параметр", "Значение"] if ru else ["Property", "Value"])
@@ -80,7 +87,17 @@ class Window(QMainWindow):
         if self.data:
             self.fill(self.device, self.data)
             self.fill(self.compat, assess(self.data))
+        self.update_guidance()
         self.status.setText(("ADB: " + self.adb) if self.adb else ("Выберите ADB из Platform Tools." if ru else "Locate ADB from Google Platform Tools."))
+    def update_guidance(self):
+        ru = self.lang.currentIndex() == 1
+        self.prep.setPlainText(preparation(self.data, ru))
+        if self.data.get("Manufacturer", "").lower() in ("xiaomi", "poco", "redmi"):
+            self.prep.append('<a href="https://en.miui.com/unlock/">Mi Unlock — Xiaomi</a>')
+        heading = "Источники прошивок (совместимость не подтверждена)" if ru else "Firmware sources (compatibility unverified)"
+        hints = ["Официальные сборки для конкретных устройств.", "Неофициальный проект; проверьте образ и источник.", "Эталонный GSI, без Pixel UI.", "Официальные сборки для конкретных устройств.", "Проверьте поддержку конкретной модели."]
+        items = "".join(f'<li><a href="{escape(url)}">{escape(name)}</a> — {escape(hints[i] if ru else note)}</li>' for i, (name, url, note) in enumerate(CATALOG))
+        self.roms.setHtml(f"<h2>{heading}</h2><p>{escape(image_hint(self.data, ru))}</p><ul>{items}</ul>")
     def select_adb(self):
         path, _ = QFileDialog.getOpenFileName(self, "Locate adb / adb.exe")
         if path:
@@ -100,6 +117,7 @@ class Window(QMainWindow):
         self.data = {}
         self.device.setRowCount(0)
         self.compat.setRowCount(0)
+        self.update_guidance()
         self.status.setText("Проверка… Подтвердите USB-отладку на устройстве." if self.lang.currentIndex() == 1 else "Scanning… Approve USB debugging on the device.")
         self.worker = Worker(self.adb)
         self.worker.success.connect(self.show_data)
@@ -122,6 +140,7 @@ class Window(QMainWindow):
         self.retry = 0
         self.fill(self.device, data)
         self.fill(self.compat, assess(data))
+        self.update_guidance()
         self.logs.appendPlainText("Диагностика завершена. Данные не изменены." if self.lang.currentIndex() == 1 else "Read-only scan completed.")
         self.status.setText("Scan complete / Проверка завершена")
     def show_error(self, message):
