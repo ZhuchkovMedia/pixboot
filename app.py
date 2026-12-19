@@ -1,4 +1,3 @@
-import shutil
 import sys
 from html import escape
 from pathlib import Path
@@ -11,6 +10,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QTableWidget,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from diagnostics import assess, scan
+from android_tools import find_adb, install_tools, fastboot_scan, reboot_fastboot, image_digest
 from firmware import CATALOG, image_hint, preparation
 
 
@@ -74,22 +75,38 @@ class Worker(QThread):
             self.failure.emit(str(exc))
 
 
+class ToolWorker(QThread):
+    success = Signal(object)
+    failure = Signal(str)
+
+    def __init__(self, task):
+        super().__init__()
+        self.task = task
+
+    def run(self):
+        try:
+            self.success.emit(self.task())
+        except Exception as exc:
+            self.failure.emit(str(exc))
+
+
 class Window(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Pixboot | Alpha 0.3.1")
+        self.setWindowTitle("Pixboot | Alpha 0.4.0")
         self.resize(820, 560)
         self.settings = QSettings("ZhuchkovMedia", "Pixboot")
         saved = self.settings.value("adb", "", str)
-        self.adb = saved if saved and Path(saved).is_file() else shutil.which("adb")
+        self.adb = saved if saved and Path(saved).is_file() else find_adb()
         self.data = {}
         self.retry = 0
         self.worker = None
+        self.tool_worker = None
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.addWidget(QLabel("<h1>Pixboot</h1>Android System Installer · Alpha 0.3.1"))
+        layout.addWidget(QLabel("<h1>Pixboot</h1>Android System Installer · Alpha 0.4.0"))
         bar = QHBoxLayout()
         self.refresh = QPushButton()
         self.refresh.clicked.connect(self.manual_scan)
@@ -119,6 +136,22 @@ class Window(QMainWindow):
         self.roms.setOpenExternalLinks(True)
         for widget in (self.device, self.compat, self.prep, self.roms, self.logs, self.about):
             self.tabs.addTab(widget, "")
+        self.tools = QWidget()
+        tools_layout = QVBoxLayout(self.tools)
+        self.download_tools = QPushButton()
+        self.download_tools.clicked.connect(self.setup_tools)
+        self.enter_fastboot = QPushButton()
+        self.enter_fastboot.clicked.connect(self.request_fastboot)
+        self.check_fastboot = QPushButton()
+        self.check_fastboot.clicked.connect(self.inspect_fastboot)
+        self.check_image = QPushButton()
+        self.check_image.clicked.connect(self.hash_image)
+        self.tools_result = QPlainTextEdit()
+        self.tools_result.setReadOnly(True)
+        for widget in (self.download_tools, self.enter_fastboot, self.check_fastboot,
+                       self.check_image, self.tools_result):
+            tools_layout.addWidget(widget)
+        self.tabs.insertTab(4, self.tools, "")
         self.translate()
         if self.adb:
             QTimer.singleShot(300, self.start)
@@ -126,15 +159,21 @@ class Window(QMainWindow):
     def table(self):
         t = QTableWidget(0, 2)
         t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        t.setWordWrap(True)
+        t.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         return t
 
     def translate(self):
         ru = self.lang.currentIndex() == 1
         self.settings.setValue("language", self.lang.currentIndex())
+        self.download_tools.setText("Скачать ADB и Fastboot (Google)" if ru else "Download ADB and Fastboot (Google)")
+        self.enter_fastboot.setText("Перезагрузить в Fastboot" if ru else "Reboot to Fastboot")
+        self.check_fastboot.setText("Проверить Fastboot" if ru else "Inspect Fastboot")
+        self.check_image.setText("SHA-256 файла прошивки" if ru else "Firmware file SHA-256")
         self.refresh.setText("Проверить устройство" if ru else "Scan device")
         self.choose.setText("Выбрать ADB" if ru else "Locate ADB")
-        for i, title in enumerate(["Устройство", "Совместимость", "Подготовка", "Прошивки", "Журнал", "О программе"] if ru else ["Device", "Compatibility", "Preparation", "ROM library", "Logs", "About"]):
+        for i, title in enumerate(["Устройство", "Совместимость", "Подготовка", "Прошивки", "Инструменты", "Журнал", "О программе"] if ru else ["Device", "Compatibility", "Preparation", "ROM library", "Tools", "Logs", "About"]):
             self.tabs.setTabText(i, title)
         for t in (self.device, self.compat):
             t.setHorizontalHeaderLabels(["Параметр", "Значение"] if ru else ["Property", "Value"])
@@ -149,7 +188,8 @@ class Window(QMainWindow):
         ru = self.lang.currentIndex() == 1
         self.prep.setPlainText(preparation(self.data, ru))
         if self.data.get("Manufacturer", "").lower() in ("xiaomi", "poco", "redmi"):
-            self.prep.append('<a href="https://en.miui.com/unlock/">Mi Unlock — Xiaomi</a>')
+            self.prep.append('<a href="https://en.miui.com/unlock/download_en.html">Mi Unlock — Xiaomi</a>')
+            self.prep.append('<a href="https://miuirom.org/ru/updates/mi-flash-unlock">Mi Unlock — MIUIROM (archive)</a>')
         heading = "Источники прошивок (совместимость не подтверждена)" if ru else "Firmware sources (compatibility unverified)"
         hints = (
             "Официальные сборки для конкретных устройств.",
@@ -170,6 +210,63 @@ class Window(QMainWindow):
             f"<ul>{''.join(items)}</ul>"
         )
 
+    def run_tool(self, task, callback=None):
+        if (self.worker and self.worker.isRunning()) or (
+            self.tool_worker and self.tool_worker.isRunning()
+        ):
+            return
+        self.set_tool_busy(True)
+        self.tools_result.setPlainText("Working… / Выполняется…")
+        self.tool_worker = ToolWorker(task)
+        self.tool_worker.success.connect(callback or self.display_tool_result)
+        self.tool_worker.failure.connect(self.display_tool_result)
+        self.tool_worker.finished.connect(lambda: self.set_tool_busy(False))
+        self.tool_worker.start()
+
+    def set_tool_busy(self, busy):
+        for widget in (self.download_tools, self.enter_fastboot,
+                       self.check_fastboot, self.check_image,
+                       self.refresh, self.choose):
+            widget.setEnabled(not busy)
+
+    def display_tool_result(self, result):
+        if isinstance(result, dict):
+            result = "\n".join(f"{key}: {value}" for key, value in result.items())
+        self.tools_result.setPlainText(str(result))
+
+    def setup_tools(self):
+        self.run_tool(install_tools, self.tools_installed)
+
+    def tools_installed(self, path):
+        self.adb = path
+        self.settings.setValue("adb", path)
+        self.translate()
+        self.display_tool_result("Platform Tools ready / Инструменты установлены")
+
+    def request_fastboot(self):
+        if not self.adb:
+            self.display_tool_result("ADB required / Требуется ADB")
+            return
+        ru = self.lang.currentIndex() == 1
+        question = ("Перезагрузить устройство в Fastboot? Для выхода удерживайте кнопку питания."
+                    if ru else "Reboot into Fastboot? Hold Power to exit.")
+        if QMessageBox.question(self, "Pixboot", question) == QMessageBox.StandardButton.Yes:
+            adb = self.adb
+            self.run_tool(lambda: reboot_fastboot(adb))
+
+    def inspect_fastboot(self):
+        if not self.adb:
+            self.display_tool_result("ADB required / Требуется ADB")
+            return
+        adb = self.adb
+        self.run_tool(lambda: fastboot_scan(adb))
+
+    def hash_image(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Firmware file")
+        if path:
+            self.run_tool(lambda: "SHA-256: " + image_digest(path)
+                          + "\nCompare with the publisher checksum / Сравните с контрольной суммой автора.")
+
     def select_adb(self):
         path, _ = QFileDialog.getOpenFileName(self, "Locate adb / adb.exe")
         if path:
@@ -184,10 +281,9 @@ class Window(QMainWindow):
         self.start()
 
     def start(self):
-        if self.worker and self.worker.isRunning():
+        if (self.worker and self.worker.isRunning()) or (self.tool_worker and self.tool_worker.isRunning()):
             return
-        self.refresh.setEnabled(False)
-        self.choose.setEnabled(False)
+        self.set_tool_busy(True)
         self.data = {}
         self.device.setRowCount(0)
         self.compat.setRowCount(0)
@@ -200,13 +296,14 @@ class Window(QMainWindow):
         self.worker.start()
 
     def finished(self):
-        self.refresh.setEnabled(True)
-        self.choose.setEnabled(True)
+        self.set_tool_busy(False)
 
     def fill(self, table, data):
         table.setRowCount(len(data))
         ru = self.lang.currentIndex() == 1
         for row, (key, value) in enumerate(data.items()):
+            if key == "Bootloader locked":
+                value = {"1": "Locked", "0": "Unlocked"}.get(value, "Unknown")
             table.setItem(row, 0, QTableWidgetItem(LABELS_RU.get(key,key) if ru else key))
             table.setItem(row, 1, QTableWidgetItem(VALUES_RU.get(value,value) if ru else value))
 
@@ -232,7 +329,7 @@ class Window(QMainWindow):
         self.logs.appendPlainText(message)
 
     def closeEvent(self, event):
-        if self.worker and self.worker.isRunning():
+        if (self.worker and self.worker.isRunning()) or (self.tool_worker and self.tool_worker.isRunning()):
             event.ignore()
         else:
             event.accept()
