@@ -1,31 +1,84 @@
-import sys
 import shutil
-from pathlib import Path
-from PySide6.QtCore import QThread, Signal, QSettings, QTimer
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
-    QHBoxLayout, QLabel, QPushButton, QTabWidget, QTableWidget,
-    QTableWidgetItem, QHeaderView, QPlainTextEdit, QFileDialog, QComboBox)
-from diagnostics import scan, assess
-from firmware import CATALOG, preparation, image_hint
+import sys
 from html import escape
-from PySide6.QtWidgets import QTextBrowser
+from pathlib import Path
+from PySide6.QtCore import QSettings, QThread, QTimer, Signal
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMainWindow,
+    QPlainTextEdit,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from diagnostics import assess, scan
+from firmware import CATALOG, image_hint, preparation
+
+
+LABELS_RU = {
+    "Manufacturer": "Производитель",
+    "Model": "Модель",
+    "Codename": "Кодовое имя",
+    "Android": "Android",
+    "SDK": "SDK",
+    "CPU ABI": "Архитектура",
+    "Treble": "Project Treble",
+    "Dynamic partitions": "Динамические разделы",
+    "A/B updates": "Обновления A/B",
+    "Bootloader locked": "Блокировка загрузчика",
+    "Verified boot": "Verified Boot",
+    "Vendor SDK": "Vendor SDK",
+    "DSU service": "Служба DSU",
+    "Bootloader": "Загрузчик",
+    "Installation": "Установка",
+    "Next step": "Следующий шаг",
+}
+
+VALUES_RU = {
+    "true": "Да",
+    "false": "Нет",
+    "Unknown": "Неизвестно",
+    "Locked": "Заблокирован",
+    "Unlocked": "Разблокирован",
+    "Candidate; image compatibility unverified": "Возможна; совместимость образа не проверена",
+    "Service detected; installation unverified": "Служба найдена; запуск не проверен",
+    "Not detected or unavailable": "Не обнаружена или недоступна",
+    "Disabled in this alpha": "Отключена в этой версии",
+    "Unknown or unsupported": "Неизвестно или не поддерживается",
+    "Check official unlock eligibility; backup before unlocking": "Проверить возможность официальной разблокировки; сделать резервную копию",
+    "Verify exact GSI and recovery options before installation": "Проверить конкретный GSI и способ восстановления до установки",
+}
 
 class Worker(QThread):
     success = Signal(dict)
     failure = Signal(str)
+
     def __init__(self, adb):
         super().__init__()
         self.adb = adb
+
     def run(self):
         try:
             self.success.emit(scan(self.adb))
         except Exception as exc:
             self.failure.emit(str(exc))
 
+
 class Window(QMainWindow):
+
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Pixboot | Alpha 0.3.0")
+        self.setWindowTitle("Pixboot | Alpha 0.3.1")
         self.resize(820, 560)
         self.settings = QSettings("ZhuchkovMedia", "Pixboot")
         saved = self.settings.value("adb", "", str)
@@ -36,7 +89,7 @@ class Window(QMainWindow):
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.addWidget(QLabel("<h1>Pixboot</h1>Android System Installer · Alpha 0.3.0"))
+        layout.addWidget(QLabel("<h1>Pixboot</h1>Android System Installer · Alpha 0.3.1"))
         bar = QHBoxLayout()
         self.refresh = QPushButton()
         self.refresh.clicked.connect(self.manual_scan)
@@ -69,11 +122,13 @@ class Window(QMainWindow):
         self.translate()
         if self.adb:
             QTimer.singleShot(300, self.start)
+
     def table(self):
         t = QTableWidget(0, 2)
         t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         return t
+
     def translate(self):
         ru = self.lang.currentIndex() == 1
         self.settings.setValue("language", self.lang.currentIndex())
@@ -89,15 +144,32 @@ class Window(QMainWindow):
             self.fill(self.compat, assess(self.data))
         self.update_guidance()
         self.status.setText(("ADB: " + self.adb) if self.adb else ("Выберите ADB из Platform Tools." if ru else "Locate ADB from Google Platform Tools."))
+
     def update_guidance(self):
         ru = self.lang.currentIndex() == 1
         self.prep.setPlainText(preparation(self.data, ru))
         if self.data.get("Manufacturer", "").lower() in ("xiaomi", "poco", "redmi"):
             self.prep.append('<a href="https://en.miui.com/unlock/">Mi Unlock — Xiaomi</a>')
         heading = "Источники прошивок (совместимость не подтверждена)" if ru else "Firmware sources (compatibility unverified)"
-        hints = ["Официальные сборки для конкретных устройств.", "Неофициальный проект; проверьте образ и источник.", "Эталонный GSI, без Pixel UI.", "Официальные сборки для конкретных устройств.", "Проверьте поддержку конкретной модели."]
-        items = "".join(f'<li><a href="{escape(url)}">{escape(name)}</a> — {escape(hints[i] if ru else note)}</li>' for i, (name, url, note) in enumerate(CATALOG))
-        self.roms.setHtml(f"<h2>{heading}</h2><p>{escape(image_hint(self.data, ru))}</p><ul>{items}</ul>")
+        hints = (
+            "Официальные сборки для конкретных устройств.",
+            "Неофициальный проект; проверьте образ и источник.",
+            "Эталонный GSI, без Pixel UI.",
+        )
+        items = []
+        for (name, url, note), hint in zip(CATALOG, hints, strict=True):
+            description = hint if ru else note
+            items.append(
+                f'<li><a href="{escape(url)}">{escape(name)}</a>'
+                f' — {escape(description)}</li>'
+            )
+
+        self.roms.setHtml(
+            f"<h2>{heading}</h2>"
+            f"<p>{escape(image_hint(self.data, ru))}</p>"
+            f"<ul>{''.join(items)}</ul>"
+        )
+
     def select_adb(self):
         path, _ = QFileDialog.getOpenFileName(self, "Locate adb / adb.exe")
         if path:
@@ -106,9 +178,11 @@ class Window(QMainWindow):
             self.translate()
             self.retry = 0
             self.start()
+
     def manual_scan(self):
         self.retry = 0
         self.start()
+
     def start(self):
         if self.worker and self.worker.isRunning():
             return
@@ -124,17 +198,18 @@ class Window(QMainWindow):
         self.worker.failure.connect(self.show_error)
         self.worker.finished.connect(self.finished)
         self.worker.start()
+
     def finished(self):
         self.refresh.setEnabled(True)
         self.choose.setEnabled(True)
+
     def fill(self, table, data):
         table.setRowCount(len(data))
+        ru = self.lang.currentIndex() == 1
         for row, (key, value) in enumerate(data.items()):
-            labels = {"Manufacturer":"Производитель","Model":"Модель","Codename":"Кодовое имя","Android":"Android","SDK":"SDK","CPU ABI":"Архитектура","Treble":"Project Treble","Dynamic partitions":"Динамические разделы","A/B updates":"Обновления A/B","Bootloader locked":"Блокировка загрузчика","Verified boot":"Verified Boot","Vendor SDK":"Vendor SDK","DSU service":"Служба DSU","Bootloader":"Загрузчик","Installation":"Установка","Next step":"Следующий шаг"}
-            values = {"true":"Да","false":"Нет","Unknown":"Неизвестно","Locked":"Заблокирован","Unlocked":"Разблокирован","Candidate; image compatibility unverified":"Возможна; совместимость образа не проверена","Service detected; installation unverified":"Служба найдена; запуск не проверен","Not detected or unavailable":"Не обнаружена или недоступна","Disabled in this alpha":"Отключена в этой версии","Unknown or unsupported":"Неизвестно или не поддерживается","Check official unlock eligibility; backup before unlocking":"Проверить возможность официальной разблокировки; сделать резервную копию","Verify exact GSI and recovery options before installation":"Проверить конкретный GSI и способ восстановления до установки"}
-            ru = self.lang.currentIndex() == 1
-            table.setItem(row, 0, QTableWidgetItem(labels.get(key,key) if ru else key))
-            table.setItem(row, 1, QTableWidgetItem(values.get(value,value) if ru else value))
+            table.setItem(row, 0, QTableWidgetItem(LABELS_RU.get(key,key) if ru else key))
+            table.setItem(row, 1, QTableWidgetItem(VALUES_RU.get(value,value) if ru else value))
+
     def show_data(self, data):
         self.data = data
         self.retry = 0
@@ -143,6 +218,7 @@ class Window(QMainWindow):
         self.update_guidance()
         self.logs.appendPlainText("Диагностика завершена. Данные не изменены." if self.lang.currentIndex() == 1 else "Read-only scan completed.")
         self.status.setText("Scan complete / Проверка завершена")
+
     def show_error(self, message):
         ru = self.lang.currentIndex() == 1
         if "unauthorized" in message:
@@ -154,6 +230,7 @@ class Window(QMainWindow):
             message = "Устройство не найдено. Проверьте USB-кабель, драйвер и отладку по USB."
         self.status.setText(message)
         self.logs.appendPlainText(message)
+
     def closeEvent(self, event):
         if self.worker and self.worker.isRunning():
             event.ignore()
