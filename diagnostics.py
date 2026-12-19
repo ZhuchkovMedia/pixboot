@@ -16,18 +16,31 @@ PROPERTIES = {
     "Verified boot": "ro.boot.verifiedbootstate",
     "Vendor SDK": "ro.vendor.build.version.sdk",
 }
+
 def run(adb, *args):
-    p = subprocess.run([adb, *args], capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=15,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if p.returncode:
-        raise RuntimeError(p.stderr.strip() or "ADB command failed")
-    return p.stdout.strip()
+    result = subprocess.run(
+        [adb, *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=15,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "ADB command failed")
+    return result.stdout.strip()
+
 
 def parse_devices(output):
-    return [tuple(p[:2]) for line in output.splitlines() if
-            len(p := line.split()) >= 2 and p[1] in
-            ("device", "offline", "unauthorized", "recovery", "sideload")]
+    states = {"device", "offline", "unauthorized", "recovery", "sideload"}
+    devices = []
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] in states:
+            devices.append((parts[0], parts[1]))
+    return devices
+
 
 def scan(adb=None):
     adb = adb or shutil.which("adb")
@@ -49,6 +62,7 @@ def scan(adb=None):
     except RuntimeError:
         data["DSU service"] = "Unknown"
     return data
+
 
 def assess(data):
     return {
