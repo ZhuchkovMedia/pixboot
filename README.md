@@ -6,10 +6,10 @@
 
 Pixboot is an open-source desktop utility that aims to simplify Android device diagnostics, firmware selection and alternative system installation without requiring command-line experience.
 
-**Current version: Alpha 0.3.1 · Windows x64**
+**Current version: Alpha 0.4.0 · Windows x64**
 
 > [!IMPORTANT]
-> This alpha is a read-only diagnostic tool and preparation assistant. It does not unlock bootloaders, flash partitions or install operating systems. Treble and DSU detection do not establish firmware compatibility.
+> This alpha is a diagnostic and preparation assistant with an optional Fastboot reboot. It does not unlock bootloaders, flash partitions or install operating systems. Treble and DSU detection do not establish firmware compatibility.
 
 ## Features
 
@@ -21,6 +21,9 @@ Pixboot is an open-source desktop utility that aims to simplify Android device d
 - Firmware research links for PixelOS (including unofficial GSI sources) and Google AOSP GSI.
 - English and Russian interface (partial localization).
 - Persistent ADB path and language settings.
+- Optional Platform Tools download from Google.
+- Fastboot reboot (with confirmation) and read-only bootloader queries.
+- Local firmware SHA-256 calculation; compare with the publisher checksum.
 
 PixelOS is the primary target. AOSP GSI is retained as a reference for compatibility testing.
 
@@ -29,7 +32,7 @@ PixelOS is the primary target. AOSP GSI is retained as a reference for compatibi
 1. Open [GitHub Actions](https://github.com/ZhuchkovMedia/pixboot/actions).
 2. Select a successful Build Pixboot run and download the Windows x64 artifact.
 3. Extract the entire archive and launch Pixboot.exe.
-4. Download [Google Platform Tools](https://developer.android.com/tools/releases/platform-tools) separately and select adb.exe in Pixboot.
+4. Use Tools to download Google Platform Tools, or select adb.exe from an existing installation.
 5. Enable USB debugging, connect the device and approve the USB debugging prompt on its screen.
 6. Scan the device and review Compatibility, Preparation and ROM library.
 
@@ -51,7 +54,7 @@ POCO Pad C1 (2603APC14G, guitar): read-only diagnostics confirmed on Alpha 0.1.0
 
 - [x] Read-only ADB diagnostics
 - [x] Preparation guidance and firmware source directory
-- [ ] Automatic Platform Tools setup
+- [x] Optional Platform Tools setup
 - [ ] Firmware download and integrity verification
 - [ ] Validated DSU installation
 - [ ] Device-specific flashing and recovery workflows
@@ -68,4 +71,4 @@ See [LICENSE](LICENSE). Pixboot is an independent project, not affiliated with G
 
 Pixboot — бесплатная утилита с открытым исходным кодом для диагностики Android-устройств и подготовки к установке альтернативной системы. Сейчас доступны диагностика, рекомендации по подготовке и каталог ссылок на прошивки. Установка и разблокировка пока отключены.
 
-Для запуска скачайте успешную сборку Windows из [Actions](https://github.com/ZhuchkovMedia/pixboot/actions), распакуйте архив, укажите adb.exe, подключите устройство и подтвердите запрос USB-отладки на его экране.
+Для запуска скачайте успешную сборку Windows из [Actions](https://github.com/ZhuchkovMedia/pixboot/actions), распакуйте архив, скачайте Platform Tools во вкладке «Инструменты» или укажите adb.exe, подключите устройство и подтвердите запрос USB-отладки на его экране.
