@@ -21,5 +21,5 @@ jobs:
       - run: python -m PyInstaller --noconfirm --windowed --onedir --name Pixboot app.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Pixboot-0.4.0-Windows-x64
+          name: Pixboot-0.5.0-Windows-x64
           path: dist/Pixboot*
