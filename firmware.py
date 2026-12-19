@@ -3,9 +3,8 @@ CATALOG = [
     ("PixelOS", "https://pixelos.net/download", "Device-specific official builds; check codename."),
     ("PixelOS GSI (unofficial)", "https://github.com/mytja/treble_pixelos/releases", "Community project; verify release, architecture and provenance."),
     ("Google AOSP GSI", "https://developer.android.com/topic/generic-system-image/releases", "Reference GSI; not Pixel UI."),
-    ("LineageOS", "https://wiki.lineageos.org/devices/", "Device-specific official builds."),
-    ("Evolution X", "https://evolution-x.org/", "Check device-specific support."),
 ]
+
 def preparation(data, ru=False):
     if not data:
         return "Сначала подключите устройство и выполните диагностику." if ru else "Connect a device and run diagnostics first."
@@ -39,6 +38,7 @@ def preparation(data, ru=False):
         lines.append("4. Treble and DSU service are preliminary indicators only. Verify image, vendor requirements and recovery.")
         lines.append("5. Unsigned GSI generally requires an unlocked bootloader. DSU launch is unverified. Installation disabled in this version.")
     return "\n\n".join(lines)
+
 
 def image_hint(data, ru=False):
     if data.get("Treble") == "true" and data.get("CPU ABI") == "arm64-v8a":
