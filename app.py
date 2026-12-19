@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
+    QProgressBar,
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
@@ -24,6 +26,7 @@ from PySide6.QtWidgets import (
 from diagnostics import assess, scan
 from android_tools import find_adb, install_tools, fastboot_scan, reboot_fastboot, image_digest
 from firmware import CATALOG, image_hint, preparation
+from gsi import prepare_image, preflight
 
 
 LABELS_RU = {
@@ -78,6 +81,7 @@ class Worker(QThread):
 class ToolWorker(QThread):
     success = Signal(object)
     failure = Signal(str)
+    progress = Signal(object)
 
     def __init__(self, task):
         super().__init__()
@@ -94,7 +98,7 @@ class Window(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Pixboot | Alpha 0.4.0")
+        self.setWindowTitle("Pixboot | Alpha 0.5.0")
         self.resize(820, 560)
         self.settings = QSettings("ZhuchkovMedia", "Pixboot")
         saved = self.settings.value("adb", "", str)
@@ -106,7 +110,7 @@ class Window(QMainWindow):
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.addWidget(QLabel("<h1>Pixboot</h1>Android System Installer · Alpha 0.4.0"))
+        layout.addWidget(QLabel("<h1>Pixboot</h1>Android System Installer · Alpha 0.5.0"))
         bar = QHBoxLayout()
         self.refresh = QPushButton()
         self.refresh.clicked.connect(self.manual_scan)
@@ -152,6 +156,27 @@ class Window(QMainWindow):
                        self.check_image, self.tools_result):
             tools_layout.addWidget(widget)
         self.tabs.insertTab(4, self.tools, "")
+        self.install_page = QWidget()
+        install_layout = QVBoxLayout(self.install_page)
+        self.image_path = None
+        self.image_label = QLabel()
+        self.image_label.setWordWrap(True)
+        self.expected_hash = QLineEdit()
+        self.prepare_button = QPushButton()
+        self.prepare_button.clicked.connect(self.choose_image)
+        self.preflight_button = QPushButton()
+        self.preflight_button.clicked.connect(self.check_install)
+        self.install_button = QPushButton()
+        self.install_button.setEnabled(False)
+        self.install_progress = QProgressBar()
+        self.install_progress.setRange(0, 1)
+        self.install_result = QPlainTextEdit()
+        self.install_result.setReadOnly(True)
+        for widget in (self.image_label, self.expected_hash, self.prepare_button,
+                       self.preflight_button, self.install_button,
+                       self.install_progress, self.install_result):
+            install_layout.addWidget(widget)
+        self.tabs.insertTab(5, self.install_page, "")
         self.translate()
         if self.adb:
             QTimer.singleShot(300, self.start)
@@ -167,13 +192,21 @@ class Window(QMainWindow):
     def translate(self):
         ru = self.lang.currentIndex() == 1
         self.settings.setValue("language", self.lang.currentIndex())
+        self.image_label.setText(str(self.image_path) if self.image_path else (
+            "Выберите локальный GSI. Установка пока отключена." if ru
+            else "Select a local GSI. Installation is currently disabled."))
+        self.expected_hash.setPlaceholderText(
+            "SHA-256 от автора (необязательно)" if ru else "Publisher SHA-256 (optional)")
+        self.prepare_button.setText("Выбрать и подготовить образ" if ru else "Select and prepare image")
+        self.preflight_button.setText("Проверить требования DSU" if ru else "Check DSU requirements")
+        self.install_button.setText("Установка не подтверждена" if ru else "Installation not validated")
         self.download_tools.setText("Скачать ADB и Fastboot (Google)" if ru else "Download ADB and Fastboot (Google)")
         self.enter_fastboot.setText("Перезагрузить в Fastboot" if ru else "Reboot to Fastboot")
         self.check_fastboot.setText("Проверить Fastboot" if ru else "Inspect Fastboot")
         self.check_image.setText("SHA-256 файла прошивки" if ru else "Firmware file SHA-256")
         self.refresh.setText("Проверить устройство" if ru else "Scan device")
         self.choose.setText("Выбрать ADB" if ru else "Locate ADB")
-        for i, title in enumerate(["Устройство", "Совместимость", "Подготовка", "Прошивки", "Инструменты", "Журнал", "О программе"] if ru else ["Device", "Compatibility", "Preparation", "ROM library", "Tools", "Logs", "About"]):
+        for i, title in enumerate(["Устройство", "Совместимость", "Подготовка", "Прошивки", "Инструменты", "Установка", "Журнал", "О программе"] if ru else ["Device", "Compatibility", "Preparation", "ROM library", "Tools", "Installation", "Logs", "About"]):
             self.tabs.setTabText(i, title)
         for t in (self.device, self.compat):
             t.setHorizontalHeaderLabels(["Параметр", "Значение"] if ru else ["Property", "Value"])
@@ -226,7 +259,8 @@ class Window(QMainWindow):
     def set_tool_busy(self, busy):
         for widget in (self.download_tools, self.enter_fastboot,
                        self.check_fastboot, self.check_image,
-                       self.refresh, self.choose):
+                       self.refresh, self.choose, self.prepare_button,
+                       self.preflight_button):
             widget.setEnabled(not busy)
 
     def display_tool_result(self, result):
@@ -266,6 +300,68 @@ class Window(QMainWindow):
         if path:
             self.run_tool(lambda: "SHA-256: " + image_digest(path)
                           + "\nCompare with the publisher checksum / Сравните с контрольной суммой автора.")
+
+    def choose_image(self):
+        source, _ = QFileDialog.getOpenFileName(
+            self, "GSI", "", "System images (*.img *.img.xz *.img.gz *.zip)")
+        if not source:
+            return
+        destination, _ = QFileDialog.getSaveFileName(
+            self, "Extract system image", "", "System image (*.img)")
+        if not destination:
+            return
+        expected = self.expected_hash.text()
+        self.image_path = None
+        self.image_label.setText(source)
+        self.run_install_task(
+            lambda: prepare_image(source, destination, expected,
+                                  self.tool_worker.progress.emit),
+            self.image_prepared,
+        )
+
+    def run_install_task(self, task, callback):
+        if (self.worker and self.worker.isRunning()) or (
+            self.tool_worker and self.tool_worker.isRunning()
+        ):
+            return
+        self.set_tool_busy(True)
+        self.install_progress.setRange(0, 0)
+        self.install_result.setPlainText("Working… / Выполняется…")
+        self.tool_worker = ToolWorker(task)
+        self.tool_worker.success.connect(callback)
+        self.tool_worker.failure.connect(self.install_error)
+        self.tool_worker.progress.connect(self.image_progress)
+        self.tool_worker.finished.connect(self.install_finished)
+        self.tool_worker.start()
+
+    def image_progress(self, count):
+        self.install_progress.setFormat(f"{count / 1024**2:.0f} MiB")
+
+    def install_finished(self):
+        self.set_tool_busy(False)
+        self.install_progress.setRange(0, 1)
+        self.install_progress.setValue(0)
+        self.install_progress.setFormat("%p%")
+
+    def install_error(self, message):
+        self.install_result.setPlainText(message)
+
+    def image_prepared(self, result):
+        self.image_path = result["File"]
+        self.image_label.setText(self.image_path)
+        self.show_install_result(result)
+
+    def show_install_result(self, result):
+        self.install_result.setPlainText(
+            "\n".join(f"{key}: {value}" for key, value in result.items())
+        )
+
+    def check_install(self):
+        if not self.adb:
+            self.install_error("ADB required / Требуется ADB")
+            return
+        adb, image = self.adb, self.image_path
+        self.run_install_task(lambda: preflight(adb, image), self.show_install_result)
 
     def select_adb(self):
         path, _ = QFileDialog.getOpenFileName(self, "Locate adb / adb.exe")
