@@ -6,7 +6,7 @@
 
 Pixboot is an open-source desktop utility that aims to simplify Android device diagnostics, firmware selection and alternative system installation without requiring command-line experience.
 
-**Current version: Alpha 0.5.0 · Windows x64**
+**Current version: Alpha 0.6.0 · Windows x64**
 
 > [!IMPORTANT]
 > This alpha is a diagnostic and preparation assistant with an optional Fastboot reboot. It does not unlock bootloaders, flash partitions or install operating systems. Treble and DSU detection do not establish firmware compatibility.
@@ -27,6 +27,9 @@ Pixboot is an open-source desktop utility that aims to simplify Android device d
 - Local GSI preparation from IMG, IMG.XZ, IMG.GZ or single-image ZIP.
 - Basic filesystem or sparse-header detection (not a full validation).
 - DSU preflight with estimated device storage requirements. Installation remains disabled.
+- Local unencrypted backup of selected shared-storage folders and third-party package list.
+- SHA-256 manifest verification and media restore to a new folder on a matching model/codename.
+- No private app data, APKs, accounts or system partitions are backed up. A partial backup is explicitly reported.
 
 PixelOS is the primary target. AOSP GSI is retained as a reference for compatibility testing.
 
@@ -60,6 +63,7 @@ POCO Pad C1 (2603APC14G, guitar): read-only diagnostics confirmed on Alpha 0.1.0
 - [x] Optional Platform Tools setup
 - [x] Local image extraction and optional SHA-256 comparison
 - [x] Preliminary DSU storage and device checks
+- [x] Local shared-storage backup and non-overwriting media restore
 - [ ] Firmware download and full image compatibility validation
 - [ ] Validated DSU installation
 - [ ] Device-specific flashing and recovery workflows
@@ -74,6 +78,6 @@ See [LICENSE](LICENSE). Pixboot is an independent project, not affiliated with G
 
 ## Русский
 
-Pixboot — бесплатная утилита с открытым исходным кодом для диагностики Android-устройств и подготовки к установке альтернативной системы. Сейчас доступны диагностика, рекомендации по подготовке и каталог ссылок на прошивки. Можно распаковать локальный GSI и проверить предварительные требования DSU. Установка и разблокировка пока отключены.
+Pixboot — бесплатная утилита с открытым исходным кодом для диагностики Android-устройств и подготовки к установке альтернативной системы. Сейчас доступны диагностика, рекомендации по подготовке и каталог ссылок на прошивки. Можно распаковать локальный GSI и проверить предварительные требования DSU. Доступно локальное незашифрованное резервное копирование общих папок и списка приложений, проверка SHA-256 и возврат файлов в новую папку. Это не полный снимок устройства. Установка и разблокировка пока отключены.
 
 Для запуска скачайте успешную сборку Windows из [Actions](https://github.com/ZhuchkovMedia/pixboot/actions), распакуйте архив, скачайте Platform Tools во вкладке «Инструменты» или укажите adb.exe, подключите устройство и подтвердите запрос USB-отладки на его экране.
